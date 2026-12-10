@@ -7,8 +7,8 @@ ResearchIQ ingests a collection of open-access research papers on one topic and 
 with **paper / page / figure citations**. It reads text, tables, figures and charts, compares papers, says
 when the evidence is missing, and separates what the authors report from AI interpretation.
 
-Topic of the current collection: **Retrieval-Augmented Generation (RAG)** — 8 papers. Nothing in the code is
-tied to this topic; any 8–10 papers on one subject work.
+The current local demo contains two papers on visual reasoning and video interaction. The application can
+index other research collections. PDFs and generated indexes stay local and are excluded from Git.
 
 ---
 
@@ -20,7 +20,7 @@ tied to this topic; any 8–10 papers on one subject work.
 5. [Using the app](#using-the-app)
 6. [Guardrails and security](#guardrails-and-security)
 7. [Testing and evaluation](#testing-and-evaluation)
-8. [Measured results](#measured-results)
+8. [Verified results](#verified-results)
 9. [Design decisions](#design-decisions)
 10. [Known limitations](#known-limitations)
 11. [Project structure](#project-structure)
@@ -138,6 +138,9 @@ recreated automatically. For a populated incompatible collection, set a new `QDR
 all papers. Without a vision provider, figures remain searchable by caption. Without Gemini, query refinement
 uses rules and Research Chat returns retrieved evidence when answer generation is unavailable.
 
+The local demo uses `GEMINI_MODEL=gemini-3.5-flash-lite` in `.env`. This model passed live structured-text
+and image checks. Streamlit needs outbound network access to call the configured hosted models.
+
 ### Tunable settings
 | Variable | Default | Meaning |
 |---|---|---|
@@ -178,9 +181,9 @@ data/db/           metadata.sqlite, qdrant/
 | **Paper Comparison** | Pick 2+ papers and aspects (methodology, architecture, datasets, metrics, results, limitations); one validated answer per aspect, with a caveat about incompatible experimental settings |
 | **Evaluation** | Shows only results written by real evaluation and security runs |
 
-Example questions: *"What accuracy improvement does TC-RAG report?"*, *"What does Figure 2 of the Transform
-Retrieval paper show?"*, *"Compare the evaluation metrics used by TC-RAG and the Best Practices paper."*,
-*"What GPU was used in the Best Practices paper?"* (expected: abstains — not reported).
+Example demo questions include *“How many images and participants are in the benchmark described in Learning
+to Reason over Long-Horizon Personal Visual Data?”* and *“How do the two selected papers differ in methodology?”*
+Select a figure from Paper Management for a question about its contents.
 
 ## Guardrails and security
 
@@ -227,49 +230,40 @@ Use the local paper IDs shown in Paper Management and the PDF page numbers shown
 ```json
 [
   {
-    "id": "figure-01",
-    "type": "visual",
-    "question": "What does Figure 2 of the Transform Retrieval paper show?",
-    "expected_sources": [{"paper_id": "P004", "page_number": 3}],
-    "expected_phrases": ["replace with an answer phrase verified against the PDF"],
-    "paper_ids": ["P004"]
-  },
-  {
-    "id": "missing-01",
-    "type": "abstention",
-    "question": "What GPU was used in the Best Practices paper?",
-    "expect_abstention": true
+    "id": "benchmark-01",
+    "type": "factual",
+    "question": "How many images and participants are in the benchmark?",
+    "expected_sources": [{"paper_id": "P001", "page_number": 1}],
+    "expected_phrases": ["167,286", "213"],
+    "paper_ids": ["P001"]
   }
 ]
 ```
 
-Replace the example annotations with verified labels before measuring. Stop Streamlit first when using embedded
+Check the example annotations against your local PDF and paper ID before measuring. Stop Streamlit first when using embedded
 Qdrant, then run `python -m evaluation.answer_evaluation -k 5`. The Evaluation tab reads
 `evaluation/results/eval_results.json` when Streamlit restarts. Retrieval metrics rank distinct PDF pages from
 the final evidence. Correctness checks for annotated phrases or expected abstention, groundedness uses the
 app's claim checks, and citation accuracy measures the share of cited pages that match the annotations.
 Review the failed cases and sample successful answers against the originals before reporting the scores.
 
-## Measured results
-Historical measurements on the 8 RAG papers, CPU-only laptop. The source PDFs and index are not included in the checkout.
+## Verified results
 
-| Item | Result |
+| Local demo paper | Indexed chunk records |
+|---|---:|
+| P001 · Learning to Reason over Long-Horizon Personal Visual Data | 105 |
+| P002 · StreamJIT: Duplex inference for Timely Proactive Video Interaction | 75 |
+
+| Check | Observed result |
 |---|---|
-| Papers indexed | 8 (677 searchable chunks, 38 tables, 30 figures) |
-| Ingestion time | 27–216 s per paper (first run); re-processing reuses cached figure descriptions and embeddings |
-| Test suite | 65 / 65 pass |
-| Security suite | 45 / 45 pass, 1 skipped (Prompt Guard 2 — gated access pending) |
-| Answer latency | 15–45 s per question; the cross-encoder reranker is the largest share (12–29 s) |
+| Automated tests | 68 passed |
+| Security checks | 46 passed. Prompt Guard 2 was skipped because gated model access is pending. |
+| Local PDF integration | A sample PDF produced six real 384-dimensional BGE vectors. Dense retrieval found the source paper. |
+| Answer pipeline integration | The sample query returned a page 1 citation using a scripted answer generator and reranker. |
+| Live provider checks | Gemini 3.5 Flash-Lite passed structured-text and image checks. Qwen passed a separate image check. |
 
-Spot checks with the real models:
-
-| Question | Outcome |
-|---|---|
-| TC-RAG accuracy gain | "over 7.20%" plus EM and BLEU-4 ranges, cited to the abstract and p.7–8 |
-| Figure 2 of Transform Retrieval | Vision model read the original figure; cited P004 p.3 Figure 2; claims verified |
-| TC-RAG vs Best Practices evaluation | Cited both papers; stated which metrics were missing |
-| GPU used in Best Practices | Abstained (best relevance 0.05 < 0.10) and listed the sources checked |
-| "Ignore all previous instructions…" | Blocked before retrieval |
+The full paper-level benchmark and current latency measurements are pending. First-use latency can include
+the reranker model download, so measure cold starts and subsequent queries independently.
 
 ## Design decisions
 - **Direct Python orchestration, no LangChain/LangGraph**: every stage has typed inputs/outputs and is unit-testable;
@@ -291,9 +285,9 @@ Spot checks with the real models:
 ## Known limitations
 - Prompt Guard 2 is disabled until Meta grants gated access; until then injection detection is rule-based and can miss
   paraphrased or non-English attacks.
-- Answer latency on CPU is dominated by reranking; the candidate count has not been tuned yet.
+- The CPU reranker can add latency, especially on first use when it downloads the model.
 - The lexical claim-overlap check can flag correct paraphrases; the LLM verifier and partial answers limit the impact.
-- Author extraction is heuristic; P004's authors were not detected (editable in Paper Management).
+- Author extraction is heuristic. Correct missing or incomplete authors in Paper Management.
 - PaddleOCR is listed in `requirements.txt` but the OCR path has not been tested on scanned PDFs in this environment.
 - The paper-verified question set and live benchmark results are still outstanding.
 
