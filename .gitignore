@@ -1,0 +1,16 @@
+.env
+.venv/
+.venv-smoke/
+.uv-python/
+.uv-cache/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Papers and generated data must not be committed
+ResearchIQ/data/*/*
+!ResearchIQ/data/*/.gitkeep
+*.pdf
+*.sqlite
+# Generated presentation decks
+*.pptx
